@@ -58,11 +58,74 @@ void sendTelemetry() {
   statCount = 0;                         // start a fresh period
   statSum = 0;
 }
+// ---------- Pumps ----------
+const int ACID_PUMP_PIN = D8;          // change to your pins
+const int BASE_PUMP_PIN = D9;
+
+// ---------- Control settings (tune these - see below) ----------
+float setpoint = 4.0;                  // already received from the dev kit
+const float DEADBAND          = 0.04;  // act once |error| exceeds this (must be < 0.1)
+const unsigned long MIN_PULSE_MS = 100;
+const unsigned long MAX_PULSE_MS = 1000;
+const float PULSE_MS_PER_PH   = 2000;  // extra pulse time per pH unit of error
+const unsigned long SETTLE_MS = 8000;  // wait after each pulse for mixing + probe lag
+
+// ---------- State machine ----------
+enum ControlState { IDLE, DOSING, SETTLING };
+ControlState ctrlState = IDLE;
+int activePump = -1;
+unsigned long stateStart = 0;
+unsigned long pulseLength = 0;
+
+void stopPumps() {
+  digitalWrite(ACID_PUMP_PIN, LOW);
+  digitalWrite(BASE_PUMP_PIN, LOW);
+}
+
+void controlStep(float pH, unsigned long now) {
+  if (isnan(pH)) {                     // no valid reading yet
+    stopPumps();
+    ctrlState = IDLE;
+    return;
+  }
+  switch (ctrlState) {
+    case IDLE: {
+      float error = pH - setpoint;     // positive = too alkaline
+      if (fabs(error) <= DEADBAND) return;
+
+      activePump = (error > 0) ? ACID_PUMP_PIN : BASE_PUMP_PIN;
+
+      pulseLength = MIN_PULSE_MS + (unsigned long)(PULSE_MS_PER_PH * fabs(error));
+      if (pulseLength > MAX_PULSE_MS) pulseLength = MAX_PULSE_MS;
+
+      stopPumps();                     // make sure the other pump is off
+      digitalWrite(activePump, HIGH);
+      stateStart = now;
+      ctrlState = DOSING;
+      break;
+    }
+
+    case DOSING:
+      if (now - stateStart >= pulseLength) {
+        stopPumps();
+        stateStart = now;
+        ctrlState = SETTLING;
+      }
+      break;
+
+    case SETTLING:
+      if (now - stateStart >= SETTLE_MS) ctrlState = IDLE;
+      break;
+  }
+}
 
 // ---------- Arduino ----------
 void setup() {
   Serial.begin(115200);
   analogReadResolution(12);              // must match how calibration counts were taken
+  pinMode(ACID_PUMP_PIN, OUTPUT);
+  pinMode(BASE_PUMP_PIN, OUTPUT);
+  stopPumps();      
 }
 
 void loop() {
@@ -80,11 +143,10 @@ void loop() {
       addToStats(currentPH);
     }
   }
+  controlStep(currentPH, millis());
 
   if (now - lastTelemetry >= TELEMETRY_MS) {
     lastTelemetry = now;
     sendTelemetry();
   }
-
-  // Bang-bang control goes here, using currentPH (skip while it's NAN)
 }
