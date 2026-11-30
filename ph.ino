@@ -53,11 +53,13 @@ void sendTelemetry() {
   float avg = statSum / statCount;
 
   // Replace with however your boards talk (ESP-NOW, UART, Wi-Fi...)
-  Serial.printf("\"pH\": {\"mean\": avg=%.2f, \"min\": min=%.2f, \"max\": max=%.2f}", statMin, statMax, avg);
+  Serial.printf("{\"pH\": {\"mean\": %.2f, \"min\": %.2f, \"max\": %.2f}}\n", avg, statMin, statMax);
 
   statCount = 0;                         // start a fresh period
   statSum = 0;
 }
+
+
 // ---------- Pumps ----------
 const int ACID_PUMP_PIN = D8;          // change to your pins
 const int BASE_PUMP_PIN = D9;
@@ -148,5 +150,6 @@ void loop() {
   if (now - lastTelemetry >= TELEMETRY_MS) {
     lastTelemetry = now;
     sendTelemetry();
+    Serial.println();
   }
 }
