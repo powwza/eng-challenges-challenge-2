@@ -65,7 +65,7 @@ const int ACID_PUMP_PIN = D8;          // change to your pins
 const int BASE_PUMP_PIN = D9;
 
 // ---------- Control settings (tune these - see below) ----------
-float setpoint = 4.0;                  // already received from the dev kit
+float setpoint = 8.0;                  // already received from the dev kit
 const float DEADBAND          = 0.04;  // act once |error| exceeds this (must be < 0.1)
 const unsigned long MIN_PULSE_MS = 100;
 const unsigned long MAX_PULSE_MS = 1000;
@@ -150,6 +150,5 @@ void loop() {
   if (now - lastTelemetry >= TELEMETRY_MS) {
     lastTelemetry = now;
     sendTelemetry();
-    Serial.println();
   }
 }
