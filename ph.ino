@@ -54,6 +54,7 @@ void sendTelemetry() {
 
   // Replace with however your boards talk (ESP-NOW, UART, Wi-Fi...)
   Serial.printf("{\"pH\": {\"mean\": %.2f, \"min\": %.2f, \"max\": %.2f}}\n", avg, statMin, statMax);
+  Serial0.printf("{\"pH\": {\"mean\": %.2f, \"min\": %.2f, \"max\": %.2f}}\n", avg, statMin, statMax);
 
   statCount = 0;                         // start a fresh period
   statSum = 0;
