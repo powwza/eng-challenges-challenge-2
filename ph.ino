@@ -1,3 +1,21 @@
+/*
+  pH board - Arduino Nano ESP32
+
+  - Reads the pH probe, smooths it, and holds the pH near the setpoint with pulsed
+    acid/base dosing.
+  - Receives setpoints from the other Nano as JSON lines, e.g.  {"setpoint": 4.5}
+  - Sends telemetry to the other Nano every TELEMETRY_MS as JSON lines, e.g.
+      {"pH":{"mean":4.52,"min":4.47,"max":4.58}}
+
+  Link: D1 (TX) -> other board's D0 (RX), D0 (RX) <- other board's D1 (TX), GND <-> GND.
+  Serial  = USB to your laptop (debugging)
+  Serial0 = D0/D1 link to the other board
+
+  Needs the ArduinoJson library (Library Manager -> "ArduinoJson" by Benoit Blanchon).
+*/
+
+#include <ArduinoJson.h>
+
 // ---------- Calibration (two-line, from your buffer readings) ----------
 const float ADC_PH4 = 125, ADC_PH7 = 645, ADC_PH10 = 1081;
 const float SLOPE_ACID  = 3.0 / (ADC_PH7 - ADC_PH4);
@@ -28,13 +46,57 @@ float smoothedADC() {                    // average with highest and lowest drop
   return (float)(sum - lo - hi) / (bufCount - 2);
 }
 
+// ---------- Setpoint ----------
+float setpoint = 8.0;                    // default until the other board sends one
+const float SETPOINT_MIN = 3.0;          // reject setpoints outside this range
+const float SETPOINT_MAX = 7.0;
+
+// ---------- Link: receive setpoints ----------
+String rxLine;
+
+void handleMessage(const String &line) {
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, line);
+  if (err) {
+    Serial.printf("Bad JSON (%s): %s\n", err.c_str(), line.c_str());
+    return;
+  }
+  if (!doc["setpoint"].is<float>()) {
+    Serial.printf("No numeric 'setpoint' in: %s\n", line.c_str());
+    return;
+  }
+
+  float sp = doc["setpoint"];
+  if (sp < SETPOINT_MIN || sp > SETPOINT_MAX) {
+    Serial.printf("Setpoint out of range: %.2f\n", sp);
+    return;
+  }
+  if (sp != setpoint) {
+    setpoint = sp;
+    Serial.printf("New setpoint: %.2f\n", setpoint);
+  }
+}
+
+void readLink() {
+  while (Serial0.available()) {
+    char c = Serial0.read();
+    if (c == '\n') {
+      if (rxLine.length() > 0) handleMessage(rxLine);
+      rxLine = "";
+    } else if (c != '\r') {
+      if (rxLine.length() < 200) rxLine += c;
+      else rxLine = "";                  // too long - discard
+    }
+  }
+}
+
 // ---------- Telemetry stats ----------
 const unsigned long TELEMETRY_MS = 5000; // how often to send - set to what your spec needs
 float statMin, statMax;
 double statSum = 0;
 unsigned long statCount = 0;
 
-float currentPH = NAN;                   // latest smoothed pH - use this for control too
+float currentPH = NAN;                   // latest smoothed pH - used for control too
 
 void addToStats(float pH) {
   if (statCount == 0) {
@@ -52,26 +114,31 @@ void sendTelemetry() {
 
   float avg = statSum / statCount;
 
-  // Replace with however your boards talk (ESP-NOW, UART, Wi-Fi...)
-  Serial.printf("{\"pH\": {\"mean\": %.2f, \"min\": %.2f, \"max\": %.2f}}\n", avg, statMin, statMax);
-  Serial0.printf("{\"pH\": {\"mean\": %.2f, \"min\": %.2f, \"max\": %.2f}}\n", avg, statMin, statMax);
+  JsonDocument doc;
+  doc["pH"]["mean"] = round(avg * 100) / 100.0;
+  doc["pH"]["min"]  = round(statMin * 100) / 100.0;
+  doc["pH"]["max"]  = round(statMax * 100) / 100.0;
+
+  serializeJson(doc, Serial0);           // to the other board
+  Serial0.println();                     // newline marks the end of the message
+
+  serializeJson(doc, Serial);            // copy to Serial Monitor for debugging
+  Serial.println();
 
   statCount = 0;                         // start a fresh period
   statSum = 0;
 }
 
-
 // ---------- Pumps ----------
-const int ACID_PUMP_PIN = D8;          // change to your pins
+const int ACID_PUMP_PIN = D8;
 const int BASE_PUMP_PIN = D9;
 
-// ---------- Control settings (tune these - see below) ----------
-float setpoint = 8.0;                  // already received from the dev kit
-const float DEADBAND          = 0.04;  // act once |error| exceeds this (must be < 0.1)
+// ---------- Control settings (tune these) ----------
+const float DEADBAND             = 0.04; // act once |error| exceeds this (must be < 0.1)
 const unsigned long MIN_PULSE_MS = 100;
 const unsigned long MAX_PULSE_MS = 1000;
-const float PULSE_MS_PER_PH   = 2000;  // extra pulse time per pH unit of error
-const unsigned long SETTLE_MS = 8000;  // wait after each pulse for mixing + probe lag
+const float PULSE_MS_PER_PH      = 2000; // extra pulse time per pH unit of error
+const unsigned long SETTLE_MS    = 8000; // wait after each pulse for mixing + probe lag
 
 // ---------- State machine ----------
 enum ControlState { IDLE, DOSING, SETTLING };
@@ -86,14 +153,14 @@ void stopPumps() {
 }
 
 void controlStep(float pH, unsigned long now) {
-  if (isnan(pH)) {                     // no valid reading yet
+  if (isnan(pH)) {                       // no valid reading yet
     stopPumps();
     ctrlState = IDLE;
     return;
   }
   switch (ctrlState) {
     case IDLE: {
-      float error = pH - setpoint;     // positive = too alkaline
+      float error = pH - setpoint;       // positive = too alkaline
       if (fabs(error) <= DEADBAND) return;
 
       activePump = (error > 0) ? ACID_PUMP_PIN : BASE_PUMP_PIN;
@@ -101,7 +168,7 @@ void controlStep(float pH, unsigned long now) {
       pulseLength = MIN_PULSE_MS + (unsigned long)(PULSE_MS_PER_PH * fabs(error));
       if (pulseLength > MAX_PULSE_MS) pulseLength = MAX_PULSE_MS;
 
-      stopPumps();                     // make sure the other pump is off
+      stopPumps();                       // make sure the other pump is off
       digitalWrite(activePump, HIGH);
       stateStart = now;
       ctrlState = DOSING;
@@ -124,16 +191,23 @@ void controlStep(float pH, unsigned long now) {
 
 // ---------- Arduino ----------
 void setup() {
-  Serial.begin(115200);
-  analogReadResolution(12);              // must match how calibration counts were taken
+  // Pumps off before anything else
+  digitalWrite(ACID_PUMP_PIN, LOW);
+  digitalWrite(BASE_PUMP_PIN, LOW);
   pinMode(ACID_PUMP_PIN, OUTPUT);
   pinMode(BASE_PUMP_PIN, OUTPUT);
-  stopPumps();      
+  stopPumps();
+
+  Serial.begin(115200);                  // USB - debugging
+  Serial0.begin(115200);                 // D0/D1 - link to the other board
+  analogReadResolution(12);              // must match how calibration counts were taken
 }
 
 void loop() {
   static unsigned long lastSample = 0, lastTelemetry = 0;
   unsigned long now = millis();
+
+  readLink();                            // check for a new setpoint
 
   if (now - lastSample >= SAMPLE_MS) {
     lastSample = now;
@@ -146,6 +220,7 @@ void loop() {
       addToStats(currentPH);
     }
   }
+
   controlStep(currentPH, millis());
 
   if (now - lastTelemetry >= TELEMETRY_MS) {
