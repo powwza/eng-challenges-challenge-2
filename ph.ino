@@ -91,7 +91,7 @@ void readLink() {
 }
 
 // ---------- Telemetry stats ----------
-const unsigned long TELEMETRY_MS = 5000; // how often to send - set to what your spec needs
+const unsigned long TELEMETRY_MS = 3000; // how often to send - set to what your spec needs
 float statMin, statMax;
 double statSum = 0;
 unsigned long statCount = 0;
