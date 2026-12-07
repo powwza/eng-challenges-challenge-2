@@ -22,7 +22,7 @@ const float PH_SLOPE = 3 / (ADC_PH7 - ADC_PH4);
 const float PH_OFFSET = 7 - PH_SLOPE * ADC_PH7;
 
 float adcToPH(float adc) {
-  return PH_SLOPE * adc + PH_OFFSET
+  return PH_SLOPE * adc + PH_OFFSET;
 }
 
 // ---------- Sampling + smoothing ----------
@@ -44,7 +44,7 @@ float smoothedADC() {                    // average with highest and lowest drop
 }
 
 // ---------- Setpoint ----------
-float setpoint = 8.0;                    // default until the other board sends one
+float setpoint = 6.0;                    // default until the other board sends one
 const float SETPOINT_MIN = 3.0;          // reject setpoints outside this range
 const float SETPOINT_MAX = 7.0;
 
