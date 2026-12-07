@@ -17,15 +17,12 @@
 #include <ArduinoJson.h>
 
 // ---------- Calibration (two-line, from your buffer readings) ----------
-const float ADC_PH4 = 125, ADC_PH7 = 645, ADC_PH10 = 1081;
-const float SLOPE_ACID  = 3.0 / (ADC_PH7 - ADC_PH4);
-const float OFFSET_ACID = 7.0 - SLOPE_ACID * ADC_PH7;
-const float SLOPE_ALK   = 3.0 / (ADC_PH10 - ADC_PH7);
-const float OFFSET_ALK  = 7.0 - SLOPE_ALK * ADC_PH7;
+const float ADC_PH4 = 713, ADC_PH7 = 1130;
+const float PH_SLOPE = 3 / (ADC_PH7 - ADC_PH4);
+const float PH_OFFSET = 7 - PH_SLOPE * ADC_PH7;
 
 float adcToPH(float adc) {
-  return (adc < ADC_PH7) ? SLOPE_ACID * adc + OFFSET_ACID
-                         : SLOPE_ALK  * adc + OFFSET_ALK;
+  return PH_SLOPE * adc + PH_OFFSET
 }
 
 // ---------- Sampling + smoothing ----------
