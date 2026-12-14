@@ -33,11 +33,11 @@
 // Your hotspot details. The SSID must match EXACTLY (case, apostrophes, spaces).
 // iPhones usually call it "Paulo's iPhone" (often with a curly ’), with no trailing space.
 // Also turn on "Maximise Compatibility" so the hotspot uses 2.4 GHz.
-constexpr char WIFI_SSID[] = "Paulos iPhone ";
-constexpr char WIFI_PASSWORD[] = "pauloiscool";
+constexpr char WIFI_SSID[] = "myhotspot";
+constexpr char WIFI_PASSWORD[] = "12345678";
 
 // ThingsBoard server.
-constexpr char TOKEN[] = "dmz36FEamqMIrC6VdAmj";
+constexpr char TOKEN[] = "xr5iigd8cjac6oiy95n2";
 constexpr char THINGSBOARD_SERVER[] = "mqtt.eu.thingsboard.cloud";
 constexpr uint16_t THINGSBOARD_PORT = 1883;
 
@@ -46,28 +46,23 @@ constexpr uint16_t MAX_MESSAGE_SEND_SIZE = 128U;
 constexpr uint16_t MAX_MESSAGE_RECEIVE_SIZE = 128U;
 
 // RPC methods.
-constexpr const char RPC_TEMPERATURE_METHOD[] = "setTemp";
-constexpr const char RPC_TEMPERATURE_KEY[] = "targetTemperature";
-
 constexpr const char RPC_PH_METHOD[] = "setpH";
 constexpr const char RPC_PH_KEY[] = "targetpH";
-
-constexpr const char RPC_RPM_METHOD[] = "setRPM";
-constexpr const char RPC_RPM_KEY[] = "targetRPM";
 
 constexpr uint8_t MAX_RPC_SUBSCRIPTIONS = 3U;
 constexpr uint8_t MAX_RPC_RESPONSE = 5U;
 
-WiFiClient espClient;
+WiFiClient espClient; 
 Arduino_MQTT_Client mqttClient(espClient);
+// Initialize used apis
 Server_Side_RPC<MAX_RPC_SUBSCRIPTIONS, MAX_RPC_RESPONSE> rpc;
-const std::array<IAPI_Implementation*, 1U> apis = { &rpc };
+const std::array<IAPI_Implementation*, 1U> apis = {
+    &rpc
+};
+// Initialize ThingsBoard instance with the maximum needed buffer size
+ThingsBoardSized<256> tb(mqttClient, 1024U, Default_Max_Stack_Size, apis); 
 
-// FIX: this matches the ThingsBoard library's own examples (v0.14+), where the
-// sizes are constructor arguments. "ThingsBoardSized<256>" is the old (v0.9-era)
-// form and doesn't compile with Server_Side_RPC / IAPI_Implementation.
-ThingsBoard tb(mqttClient, MAX_MESSAGE_RECEIVE_SIZE, MAX_MESSAGE_SEND_SIZE,
-               Default_Max_Stack_Size, apis);
+
 
 bool subscribed = false;
 
@@ -138,35 +133,6 @@ void processPhChange(const JsonVariantConst &data, JsonDocument &response) {
   response["setpoint"] = setpoint;
 }
 
-// ---------- Link: receive setpoints ----------
-String rxLine;
-
-void handleMessage(const String &line) {
-  JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, line);
-  if (err) {
-    Serial.printf("Bad JSON (%s): %s\n", err.c_str(), line.c_str());
-    return;
-  }
-  if (!doc["setpoint"].is<float>()) {
-    Serial.printf("No numeric 'setpoint' in: %s\n", line.c_str());
-    return;
-  }
-  applySetpoint(doc["setpoint"].as<float>(), "link");
-}
-
-void readLink() {
-  while (Serial0.available()) {
-    char c = Serial0.read();
-    if (c == '\n') {
-      if (rxLine.length() > 0) handleMessage(rxLine);
-      rxLine = "";
-    } else if (c != '\r') {
-      if (rxLine.length() < 200) rxLine += c;
-      else rxLine = "";                  // too long - discard
-    }
-  }
-}
 
 // ---------- Telemetry stats ----------
 const unsigned long TELEMETRY_MS = 5000; // how often to send - set to what your spec needs
@@ -188,34 +154,6 @@ void addToStats(float pH) {
 }
 
 float round2(float x) { return round(x * 100) / 100.0; }
-
-// FIX: this was never called, so the other board got no min/max/mean and the
-// stats grew forever. Min/max/mean go to the other board; ThingsBoard gets currentPH.
-void sendTelemetry() {
-  if (statCount == 0) return;            // nothing collected yet (e.g. just started)
-
-  float avg = statSum / statCount;
-
-  JsonDocument doc;
-  doc["pH"]["mean"] = round2(avg);
-  doc["pH"]["min"]  = round2(statMin);
-  doc["pH"]["max"]  = round2(statMax);
-
-  serializeJson(doc, Serial0);           // to the other board
-  Serial0.println();                     // newline marks the end of the message
-
-  serializeJson(doc, Serial);            // copy to Serial Monitor for debugging
-  Serial.println();
-
-  // ThingsBoard gets only the latest smoothed pH. statCount > 0 here, so
-  // currentPH is a real number (never NaN).
-  if (tb.connected()) {
-    tb.sendTelemetryData("pH", round2(currentPH));
-  }
-
-  statCount = 0;                         // start a fresh period
-  statSum = 0;
-}
 
 // ---------- Pumps ----------
 const int ACID_PUMP_PIN = D8;
@@ -244,6 +182,7 @@ void controlStep(float pH, unsigned long now) {
   if (isnan(pH)) {                       // no valid reading yet
     stopPumps();
     ctrlState = IDLE;
+
     return;
   }
   switch (ctrlState) {
@@ -284,6 +223,7 @@ const unsigned long NET_RETRY_MS = 5000;
 // seconds when it fails, and if a pump was mid-pulse it stayed ON the whole time.
 // Now we only try every NET_RETRY_MS, never while dosing, and re-subscribe after
 // every reconnect (the old code never re-subscribed after a drop).
+
 void maintainNetwork(unsigned long now) {
   static unsigned long lastAttempt = 0;
 
@@ -324,10 +264,13 @@ void maintainNetwork(unsigned long now) {
   }
 }
 
+
+
 // ---------- Arduino ----------
 void setup() {
   // FIX: pumps off FIRST. Before, this happened after waiting for WiFi, so the
   // pump pins were in an undefined state for as long as the hotspot took.
+
   pinMode(ACID_PUMP_PIN, OUTPUT);
   pinMode(BASE_PUMP_PIN, OUTPUT);
   stopPumps();
@@ -336,18 +279,17 @@ void setup() {
   Serial0.begin(115200);                 // D0/D1 - link to the other board
   analogReadResolution(12);              // must match how calibration counts were taken
 
-  // FIX: don't wait for WiFi here. Control and the serial link now work even if
-  // the hotspot is down; maintainNetwork() keeps retrying in the background.
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.println("WiFi connecting in background...");
+
+
+
 }
 
 void loop() {
   static unsigned long lastSample = 0, lastTelemetry = 0;
   unsigned long now = millis();
-
-  readLink();                            // check for a new setpoint
 
   if (now - lastSample >= SAMPLE_MS) {
     lastSample = now;
@@ -365,8 +307,11 @@ void loop() {
 
   if (now - lastTelemetry >= TELEMETRY_MS) {
     lastTelemetry = now;
-    sendTelemetry();
-  }
+    tb.sendTelemetryData("pH", round2(currentPH)); 
 
+  }
+  
   maintainNetwork(millis());
+  tb.loop(); 
+
 }
