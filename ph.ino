@@ -33,8 +33,8 @@
 // Your hotspot details. The SSID must match EXACTLY (case, apostrophes, spaces).
 // iPhones usually call it "Paulo's iPhone" (often with a curly ’), with no trailing space.
 // Also turn on "Maximise Compatibility" so the hotspot uses 2.4 GHz.
-constexpr char WIFI_SSID[] = "myhotspot";
-constexpr char WIFI_PASSWORD[] = "12345678";
+constexpr char WIFI_SSID[] = "Paulos iphone ";
+constexpr char WIFI_PASSWORD[] = "pauloiscool";
 
 // ThingsBoard server.
 constexpr char TOKEN[] = "xr5iigd8cjac6oiy95n2";
@@ -132,7 +132,7 @@ void processPhChange(const JsonVariantConst &data, JsonDocument &response) {
 
 
 // ---------- Telemetry stats ----------
-const unsigned long TELEMETRY_MS = 5000; // how often to send - set to what your spec needs
+const unsigned long TELEMETRY_MS = 1000; // how often to send - set to what your spec needs
 float statMin, statMax;
 double statSum = 0;
 unsigned long statCount = 0;
@@ -159,7 +159,7 @@ const int BASE_PUMP_PIN = D9;
 // ---------- Control settings (tune these) ----------
 const float DEADBAND             = 0.04; // act once |error| exceeds this (must be < 0.1)
 const unsigned long MIN_PULSE_MS = 100;
-const unsigned long MAX_PULSE_MS = 1000;
+const unsigned long MAX_PULSE_MS = 3000;
 const float PULSE_MS_PER_PH      = 2000; // extra pulse time per pH unit of error
 const unsigned long SETTLE_MS    = 8000; // wait after each pulse for mixing + probe lag
 
@@ -305,7 +305,7 @@ void loop() {
   if (now - lastTelemetry >= TELEMETRY_MS) {
     lastTelemetry = now;
     tb.sendTelemetryData("pH", round2(currentPH)); 
-
+    Serial.printf("pH %.2f\n", round2(currentPH));
   }
   
   maintainNetwork(millis());
